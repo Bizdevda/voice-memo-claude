@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>녹음 정리</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f2a44">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #ffffff; --ink: #1d1f24; --muted: #6b6f78;
+    --line: #e3e1da; --accent: #1f2a44; --accent-ink: #ffffff; --warn: #a2401c;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #15171c; --card: #1e2128; --ink: #eceae4; --muted: #9a9ea8; --line: #2e323b; --accent: #c9d3ec; --accent-ink: #15171c; --warn: #f0906a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 -apple-system, "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 16px calc(32px + env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 8px 0 16px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 14px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input, textarea { width: 100%; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  textarea { min-height: 180px; resize: vertical; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 8px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; padding: 12px 18px; width: 100%; }
+  button:disabled { opacity: .5; cursor: default; }
+  .ghost { border: none; background: none; color: var(--muted); padding: 6px 8px; }
+  .hint { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  .warn { color: var(--warn); }
+  .status { font-size: 14px; color: var(--muted); min-height: 1.4em; margin: 10px 0 0; }
+  #result { overflow-wrap: anywhere; }
+  #result h1 { font-size: 20px; margin: 4px 0 12px; }
+  #result h2 { font-size: 16px; margin: 20px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+  #result h3 { font-size: 15px; margin: 14px 0 6px; }
+  #result ul, #result ol { padding-left: 22px; margin: 6px 0; }
+  #result table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0; }
+  #result th, #result td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  #result th { color: var(--muted); font-weight: 600; width: 28%; }
+  .hidden { display: none !important; }
+  .history-item { display: flex; justify-content: space-between; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  .history-item:first-child { border-top: none; }
+  .history-item small { color: var(--muted); white-space: nowrap; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>녹음 정리</h1>
+    <button class="ghost" id="btnSettings" aria-label="설정">설정</button>
+  </header>
+
+  <!-- 설정 -->
+  <section class="card hidden" id="settings">
+    <label for="apiKey">Anthropic API 키</label>
+    <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-...">
+    <p class="hint">키는 이 기기 브라우저(localStorage)에만 저장되고, Anthropic API로만 전송됩니다. 개인 기기에서만 쓰세요.</p>
+    <div class="row" style="margin-top:10px">
+      <button id="btnSaveKey">저장</button>
+      <button class="ghost" id="btnClearKey">키 지우기</button>
+    </div>
+  </section>
+
+  <!-- 입력 -->
+  <section class="card">
+    <label for="memoTitle">제목 (선택)</label>
+    <input id="memoTitle" placeholder="예: 주간 회의">
+    <div style="height:12px"></div>
+    <label for="memoText">녹음 텍스트</label>
+    <textarea id="memoText" placeholder="삼성노트에서 '공유 → 녹음정리'로 보내면 여기에 자동으로 들어옵니다. 직접 붙여 넣어도 됩니다."></textarea>
+    <p class="hint" id="charCount">0자</p>
+    <div style="height:8px"></div>
+    <label><input type="checkbox" id="autoRun" style="width:auto;margin-right:6px">공유로 받으면 바로 정리 시작</label>
+    <div style="height:10px"></div>
+    <button class="primary" id="btnRun">Claude로 정리하기</button>
+    <p class="status" id="status"></p>
+  </section>
+
+  <!-- 결과 -->
+  <section class="card hidden" id="resultCard">
+    <div id="result"></div>
+    <div class="row" style="margin-top:14px">
+      <button id="btnCopy">복사</button>
+      <button id="btnShare">공유</button>
+      <button class="ghost" id="btnStop">중지</button>
+    </div>
+    <details style="margin-top:12px">
+      <summary>원문 보기</summary>
+      <pre id="sourceText" style="white-space:pre-wrap;font:inherit;font-size:14px;color:var(--muted)"></pre>
+    </details>
+  </section>
+
+  <!-- 기록 -->
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong>최근 정리</strong>
+      <button class="ghost" id="btnClearHistory">모두 지우기</button>
+    </div>
+    <div id="history"></div>
+  </section>
+</main>
+
+<script type="module">
+import Anthropic from "https://esm.sh/@anthropic-ai/sdk";
+import { marked } from "https://esm.sh/marked@12";
+import DOMPurify from "https://esm.sh/dompurify@3";
+
+const MODEL = "claude-opus-5-5";
+const KEY_STORE = "vm.apiKey";
+const HISTORY_STORE = "vm.history";
+const AUTORUN_STORE = "vm.autoRun";
+const HISTORY_MAX = 30;
+
+const SYSTEM_PROMPT = `당신은 음성 녹음을 받아 적은 STT 텍스트를 업무에 쓸 수 있는 문서로 정리하는 비서입니다.
+
+입력은 삼성노트 등의 자동 음성 인식 결과라서 오인식, 띄어쓰기 오류, 화자 구분 누락이 있을 수 있습니다.
+- 문맥상 분명한 오인식은 바로잡아 정리하되, 확신할 수 없는 고유명사·숫자·날짜는 추측하지 말고 "[확인 필요]"를 붙이세요.
+- 원문에 없는 내용(담당자, 기한, 결정)을 지어내지 마세요. 언급되지 않았으면 "미정"으로 적으세요.
+- 한국어로 작성하고, 원문에 쓰인 전문 용어·영문 표기는 그대로 유지하세요.
+
+아래 마크다운 구조로만 답하세요. 해당 내용이 없는 섹션은 "없음"이라고 한 줄만 적으세요.
+
+# (내용을 대표하는 짧은 제목)
+
+## 핵심 요약
+- 3~5개 불릿
+
+## 결정 사항
+- 불릿
+
+## 할 일
+| 할 일 | 담당 | 기한 |
+|---|---|---|
+
+## 회의록
+| 항목 | 내용 |
+|---|---|
+| 일시 | 원문에서 알 수 있을 때만, 없으면 미정 |
+| 참석자 | 원문에서 알 수 있을 때만, 없으면 미정 |
+| 주제 | 한 줄 |
+
+### (주제별 소제목)
+- 논의 내용을 주제별로 묶어 정리
+
+## 확인 필요
+- 오인식이 의심되거나 원문만으로 판단하기 어려운 부분`;
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  settings: $("settings"), apiKey: $("apiKey"), title: $("memoTitle"), text: $("memoText"),
+  charCount: $("charCount"), autoRun: $("autoRun"), run: $("btnRun"), status: $("status"),
+  resultCard: $("resultCard"), result: $("result"), source: $("sourceText"), history: $("history"),
+};
+
+let currentStream = null;
+let currentMarkdown = "";
+
+// ---------- 설정 ----------
+const getKey = () => localStorage.getItem(KEY_STORE) || "";
+$("btnSettings").onclick = () => els.settings.classList.toggle("hidden");
+$("btnSaveKey").onclick = () => {
+  const k = els.apiKey.value.trim();
+  if (!k) return setStatus("API 키를 입력하세요.", true);
+  localStorage.setItem(KEY_STORE, k);
+  els.apiKey.value = "";
+  els.settings.classList.add("hidden");
+  setStatus("API 키를 저장했습니다.");
+};
+$("btnClearKey").onclick = () => { localStorage.removeItem(KEY_STORE); setStatus("API 키를 지웠습니다."); };
+els.autoRun.checked = localStorage.getItem(AUTORUN_STORE) === "1";
+els.autoRun.onchange = () => localStorage.setItem(AUTORUN_STORE, els.autoRun.checked ? "1" : "0");
+
+// ---------- 입력 ----------
+const updateCount = () => (els.charCount.textContent = `${els.text.value.length.toLocaleString()}자`);
+els.text.addEventListener("input", updateCount);
+
+function setStatus(msg, isWarn = false) {
+  els.status.textContent = msg;
+  els.status.classList.toggle("warn", isWarn);
+}
+
+function render(md) {
+  els.result.innerHTML = DOMPurify.sanitize(marked.parse(md));
+}
+
+// ---------- Claude 호출 ----------
+async function runClaude() {
+  const text = els.text.value.trim();
+  if (!text) return setStatus("정리할 텍스트가 없습니다.", true);
+  const apiKey = getKey();
+  if (!apiKey) {
+    els.settings.classList.remove("hidden");
+    return setStatus("먼저 설정에서 Anthropic API 키를 저장하세요.", true);
+  }
+
+  const title = els.title.value.trim();
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+
+  els.run.disabled = true;
+  els.resultCard.classList.remove("hidden");
+  els.source.textContent = text;
+  currentMarkdown = "";
+  render("");
+  setStatus("Claude가 정리하는 중…");
+
+  try {
+    const userContent = `${title ? `제목 힌트: ${title}\n\n` : ""}<transcript>\n${text}\n</transcript>`;
+    currentStream = client.beta.messages.stream({
+      model: MODEL,
+      max_tokens: 32000,
+      output_config: { effort: "medium" },
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      system: SYSTEM_PROMPT,
+      messages: [{ role: "user", content: userContent }],
+    });
+
+    let pending = false;
+    currentStream.on("text", (delta) => {
+      currentMarkdown += delta;
+      if (!pending) {
+        pending = true;
+        requestAnimationFrame(() => { render(currentMarkdown); pending = false; });
+      }
+    });
+
+    const message = await currentStream.finalMessage();
+    if (message.stop_reason === "refusal") {
+      setStatus("Claude가 이 요청을 처리하지 않았습니다. 내용을 확인한 뒤 다시 시도하세요.", true);
+      return;
+    }
+    if (message.stop_reason === "max_tokens") {
+      setStatus("결과가 길어서 중간에 잘렸습니다. 텍스트를 나눠서 다시 시도하세요.", true);
+    } else {
+      setStatus("정리가 끝났습니다.");
+    }
+    render(currentMarkdown);
+    saveHistory({ title: extractTitle(currentMarkdown) || title || "제목 없음", source: text, result: currentMarkdown });
+  } catch (err) {
+    if (err instanceof Anthropic.APIUserAbortError) setStatus("중지했습니다.");
+    else if (err instanceof Anthropic.AuthenticationError) setStatus("API 키가 올바르지 않습니다. 설정에서 다시 저장하세요.", true);
+    else if (err instanceof Anthropic.RateLimitError) setStatus("요청이 많습니다. 잠시 뒤 다시 시도하세요.", true);
+    else if (err instanceof Anthropic.APIConnectionError) setStatus("네트워크에 연결할 수 없습니다.", true);
+    else if (err instanceof Anthropic.APIError) setStatus(`API 오류 (${err.status ?? "?"}): ${err.message}`, true);
+    else setStatus(`오류: ${err?.message || err}`, true);
+  } finally {
+    currentStream = null;
+    els.run.disabled = false;
+  }
+}
+
+els.run.onclick = runClaude;
+$("btnStop").onclick = () => currentStream?.abort();
+
+const extractTitle = (md) => (md.match(/^#\s+(.+)$/m) || [])[1]?.trim();
+
+// ---------- 결과 활용 ----------
+$("btnCopy").onclick = async () => {
+  if (!currentMarkdown) return;
+  await navigator.clipboard.writeText(currentMarkdown);
+  setStatus("결과를 복사했습니다.");
+};
+$("btnShare").onclick = async () => {
+  if (!currentMarkdown) return;
+  if (navigator.share) {
+    try { await navigator.share({ title: extractTitle(currentMarkdown) || "녹음 정리", text: currentMarkdown }); } catch (_) {}
+  } else {
+    await navigator.clipboard.writeText(currentMarkdown);
+    setStatus("공유를 지원하지 않아 복사했습니다.");
+  }
+};
+
+// ---------- 기록 ----------
+const loadHistory = () => { try { return JSON.parse(localStorage.getItem(HISTORY_STORE)) || []; } catch { return []; } };
+function saveHistory(item) {
+  const list = [{ ...item, at: new Date().toISOString() }, ...loadHistory()].slice(0, HISTORY_MAX);
+  localStorage.setItem(HISTORY_STORE, JSON.stringify(list));
+  renderHistory();
+}
+function renderHistory() {
+  const list = loadHistory();
+  els.history.innerHTML = "";
+  if (!list.length) {
+    els.history.innerHTML = '<p class="hint">아직 정리한 녹음이 없습니다.</p>';
+    return;
+  }
+  list.forEach((h) => {
+    const row = document.createElement("div");
+    row.className = "history-item";
+    const name = document.createElement("span");
+    name.textContent = h.title;
+    const when = document.createElement("small");
+    when.textContent = new Date(h.at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    row.append(name, when);
+    row.onclick = () => {
+      currentMarkdown = h.result;
+      render(h.result);
+      els.source.textContent = h.source;
+      els.resultCard.classList.remove("hidden");
+      setStatus("");
+      els.resultCard.scrollIntoView({ behavior: "smooth" });
+    };
+    els.history.append(row);
+  });
+}
+$("btnClearHistory").onclick = () => {
+  if (confirm("정리 기록을 모두 지울까요? 되돌릴 수 없습니다.")) {
+    localStorage.removeItem(HISTORY_STORE);
+    renderHistory();
+  }
+};
+
+// ---------- 공유로 들어온 내용 받기 ----------
+async function consumeShared() {
+  if (!new URLSearchParams(location.search).has("shared")) return;
+  history.replaceState(null, "", location.pathname);
+  const cache = await caches.open("voice-memo-share");
+  const res = await cache.match("./shared-payload");
+  if (!res) return;
+  const data = await res.json();
+  await cache.delete("./shared-payload");
+  if (data.title) els.title.value = data.title;
+  els.text.value = data.text || "";
+  updateCount();
+  if (!data.text) return setStatus("공유된 내용에서 텍스트를 찾지 못했습니다. '텍스트'로 공유했는지 확인하세요.", true);
+  setStatus("녹음 텍스트를 받았습니다.");
+  if (els.autoRun.checked) runClaude();
+}
+
+// ---------- 시작 ----------
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch((e) => console.error(e));
+}
+consumeShared().catch((e) => setStatus(`공유 내용을 읽지 못했습니다: ${e.message}`, true));
+renderHistory();
+updateCount();
+if (!getKey()) els.settings.classList.remove("hidden");
+</script>
+</body>
+</html>
